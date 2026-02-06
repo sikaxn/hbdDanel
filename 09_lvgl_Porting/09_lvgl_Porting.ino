@@ -11,6 +11,10 @@
 
 #include "esp_heap_caps.h"
 #include "device_debug_ui.h"
+#include "hbd_gif.h"
+#include "danel_png.h"
+#include "qr1_png.h"
+#include "qr2_png.h"
 
 //extern std::map<DeviceKey, std::vector<MessageEntry>> deviceMessages;
 
@@ -40,6 +44,23 @@ lv_obj_t* device_list;
 lv_obj_t* clear_btn;
 lv_obj_t* hb_box;
 lv_obj_t* hb_label;
+lv_obj_t* hbd_gif_obj = nullptr;
+lv_img_dsc_t hbd_gif_dsc;
+lv_obj_t* danel_img_obj = nullptr;
+lv_img_dsc_t danel_png_dsc;
+lv_obj_t* media_hint_label = nullptr;
+lv_obj_t* can_note_label = nullptr;
+lv_obj_t* qr1_img_obj = nullptr;
+lv_obj_t* qr2_img_obj = nullptr;
+lv_obj_t* qr1_label = nullptr;
+lv_obj_t* qr2_label = nullptr;
+lv_obj_t* qr_gif_note_label = nullptr;
+lv_img_dsc_t qr1_png_dsc;
+lv_img_dsc_t qr2_png_dsc;
+bool showing_hbd_gif = true;
+bool condition_met = false;
+bool debug_overwrite_requested = false;
+uint32_t boot_time_ms = 0;
 lv_obj_t* device_list_container = nullptr;
 lv_obj_t* info_panel = nullptr;
 
@@ -49,6 +70,60 @@ lv_obj_t* info_panel = nullptr;
 DeviceKey* selectedDeviceKey = nullptr;
 static DeviceKey lastRenderedKey = std::make_tuple(0xFF, 0xFF, 0xFF);  // Initially invalid
 
+void activate_qr_screen() {
+    condition_met = true;
+
+    if (hbd_gif_obj) {
+        lv_obj_clear_flag(hbd_gif_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_img_set_zoom(hbd_gif_obj, 512); // smaller on QR screen
+        lv_obj_align(hbd_gif_obj, LV_ALIGN_CENTER, 0, -20);
+        lv_gif_restart(hbd_gif_obj);
+    }
+    if (danel_img_obj) lv_obj_add_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
+    if (media_hint_label) lv_obj_add_flag(media_hint_label, LV_OBJ_FLAG_HIDDEN);
+    if (can_note_label) lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
+    if (hb_box) lv_obj_add_flag(hb_box, LV_OBJ_FLAG_HIDDEN);
+
+    if (qr1_img_obj) lv_obj_clear_flag(qr1_img_obj, LV_OBJ_FLAG_HIDDEN);
+    if (qr2_img_obj) lv_obj_clear_flag(qr2_img_obj, LV_OBJ_FLAG_HIDDEN);
+    if (qr1_label) lv_obj_clear_flag(qr1_label, LV_OBJ_FLAG_HIDDEN);
+    if (qr2_label) lv_obj_clear_flag(qr2_label, LV_OBJ_FLAG_HIDDEN);
+    if (qr_gif_note_label) {
+        lv_obj_clear_flag(qr_gif_note_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align_to(qr_gif_note_label, hbd_gif_obj, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+    }
+}
+
+void on_media_clicked(lv_event_t* e) {
+    LV_UNUSED(e);
+    if (condition_met) return;
+
+    showing_hbd_gif = !showing_hbd_gif;
+    if (showing_hbd_gif) {
+        lv_obj_clear_flag(hbd_gif_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_gif_restart(hbd_gif_obj);
+        if (media_hint_label) {
+            lv_label_set_text(media_hint_label, "Please click on the image");
+            lv_obj_align_to(media_hint_label, hbd_gif_obj, LV_ALIGN_OUT_BOTTOM_MID, -5, 12);
+        }
+        if (can_note_label) {
+            lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
+        }
+    } else {
+        lv_obj_add_flag(hbd_gif_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
+        if (media_hint_label) {
+            lv_label_set_text(media_hint_label, "connect to robot CAN to verify your identity");
+            lv_obj_align_to(media_hint_label, danel_img_obj, LV_ALIGN_OUT_BOTTOM_MID, -5, 12);
+        }
+        if (can_note_label) {
+            lv_obj_clear_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align_to(can_note_label, danel_img_obj, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+        }
+    }
+}
+
 
 
 void setup()
@@ -56,6 +131,7 @@ void setup()
     String title = "LVGL porting example";
 
     Serial.begin(115200);
+    boot_time_ms = millis();
 
     Serial.println("Initializing board");
     Board *board = new Board();
@@ -89,75 +165,115 @@ void setup()
     /* Lock the mutex due to the LVGL APIs are not thread-safe */
     lvgl_port_lock(-1);
 
-// === DEVICE LIST PANEL (LEFT SIDE) ===
-device_list = lv_list_create(lv_scr_act());
-lv_obj_set_size(device_list, 200, 400);
-lv_obj_align(device_list, LV_ALIGN_TOP_LEFT, 10, 10);
-lv_list_add_text(device_list, "CAN Devices:");
+// === GIF ===
+hbd_gif_obj = lv_gif_create(lv_scr_act());
+hbd_gif_dsc.header.always_zero = 0;
+hbd_gif_dsc.header.w = 1;
+hbd_gif_dsc.header.h = 1;
+hbd_gif_dsc.header.cf = LV_IMG_CF_RAW;
+hbd_gif_dsc.data_size = sizeof(hbd_gif_map);
+hbd_gif_dsc.data = hbd_gif_map;
+lv_gif_set_src(hbd_gif_obj, &hbd_gif_dsc);
+lv_img_set_zoom(hbd_gif_obj, 1280); // 5x (256 = 1x)
+lv_img_set_size_mode(hbd_gif_obj, LV_IMG_SIZE_MODE_REAL);
+lv_obj_center(hbd_gif_obj);
+lv_obj_add_flag(hbd_gif_obj, LV_OBJ_FLAG_CLICKABLE);
+lv_obj_add_event_cb(hbd_gif_obj, on_media_clicked, LV_EVENT_PRESSED, nullptr);
 
-// === INFO PANEL (RIGHT SIDE: LABEL + DEBUG BUTTONS) ===
-lv_obj_t* info_panel = lv_obj_create(lv_scr_act());
-lv_obj_set_size(info_panel, 580, 400);  // Full remaining width
-lv_obj_set_flex_flow(info_panel, LV_FLEX_FLOW_COLUMN);
-lv_obj_set_style_pad_row(info_panel, 12, 0);
-lv_obj_set_style_pad_all(info_panel, 10, 0);
-lv_obj_add_flag(info_panel, LV_OBJ_FLAG_SCROLLABLE);
-lv_obj_set_scroll_dir(info_panel, LV_DIR_VER);
-lv_obj_set_scrollbar_mode(info_panel, LV_SCROLLBAR_MODE_AUTO);
+// === PNG ===
+danel_img_obj = lv_img_create(lv_scr_act());
+danel_png_dsc.header.always_zero = 0;
+danel_png_dsc.header.w = 80;
+danel_png_dsc.header.h = 60;
+danel_png_dsc.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+danel_png_dsc.data_size = sizeof(danel_png_map);
+danel_png_dsc.data = danel_png_map;
+lv_img_set_src(danel_img_obj, &danel_png_dsc);
+lv_img_set_zoom(danel_img_obj, 1280); // 5x (256 = 1x)
+lv_img_set_size_mode(danel_img_obj, LV_IMG_SIZE_MODE_REAL);
+lv_obj_center(danel_img_obj);
+lv_obj_add_flag(danel_img_obj, LV_OBJ_FLAG_CLICKABLE);
+lv_obj_add_event_cb(danel_img_obj, on_media_clicked, LV_EVENT_PRESSED, nullptr);
+lv_obj_add_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
 
-//lv_obj_clear_flag(info_panel, LV_OBJ_FLAG_SCROLLABLE);
+// Hint text below the image
+media_hint_label = lv_label_create(lv_scr_act());
+lv_label_set_text(media_hint_label, "Please click on the image");
+lv_obj_set_style_text_font(media_hint_label, &lv_font_montserrat_16, 0);
+lv_obj_set_width(media_hint_label, 460);
+lv_obj_set_style_text_align(media_hint_label, LV_TEXT_ALIGN_CENTER, 0);
+lv_label_set_long_mode(media_hint_label, LV_LABEL_LONG_WRAP);
+lv_obj_align_to(media_hint_label, hbd_gif_obj, LV_ALIGN_OUT_BOTTOM_MID, -5, 12);
 
-// Align to the right of the device list
-lv_obj_align_to(info_panel, device_list, LV_ALIGN_OUT_RIGHT_TOP, 10, 0);
+// CAN wiring guidance, shown only with danel.png
+can_note_label = lv_label_create(lv_scr_act());
+lv_label_set_text(can_note_label, "make sure the termination resistor jumper is at NC if connected to a robot and 120R if connect directly to roboRIO");
+lv_obj_set_style_text_font(can_note_label, &lv_font_montserrat_14, 0);
+lv_obj_set_width(can_note_label, 180);
+lv_obj_set_style_text_align(can_note_label, LV_TEXT_ALIGN_LEFT, 0);
+lv_label_set_long_mode(can_note_label, LV_LABEL_LONG_WRAP);
+lv_obj_align_to(can_note_label, danel_img_obj, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
 
-// === Device Info Label ===
-ctrl_label = lv_label_create(info_panel);
-lv_label_set_text(ctrl_label, "Hi HPP, please select a device from the left.");
-lv_label_set_long_mode(ctrl_label, LV_LABEL_LONG_WRAP);
-lv_obj_set_width(ctrl_label, lv_obj_get_width(info_panel));
-lv_obj_set_style_text_font(ctrl_label, &lv_font_montserrat_16, 0);
+// === QR screen (hidden until condition_met) ===
+qr1_img_obj = lv_img_create(lv_scr_act());
+qr1_png_dsc.header.always_zero = 0;
+qr1_png_dsc.header.w = 192;
+qr1_png_dsc.header.h = 192;
+qr1_png_dsc.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+qr1_png_dsc.data_size = sizeof(qr1_png_map);
+qr1_png_dsc.data = qr1_png_map;
+lv_img_set_src(qr1_img_obj, &qr1_png_dsc);
+lv_obj_align(qr1_img_obj, LV_ALIGN_LEFT_MID, 24, -20);
+lv_obj_add_flag(qr1_img_obj, LV_OBJ_FLAG_HIDDEN);
 
-// === Debug Button Container ===
-debug_btn_container = lv_obj_create(info_panel);
-lv_obj_set_width(debug_btn_container, LV_PCT(100));      // Let width fill parent
-lv_obj_set_flex_flow(debug_btn_container, LV_FLEX_FLOW_ROW_WRAP);
-lv_obj_set_scrollbar_mode(debug_btn_container, LV_SCROLLBAR_MODE_AUTO);
-lv_obj_set_style_pad_all(debug_btn_container, 6, 0);
-lv_obj_set_style_pad_row(debug_btn_container, 6, 0);
-lv_obj_set_style_pad_column(debug_btn_container, 6, 0);
-lv_obj_set_flex_grow(debug_btn_container, 1);            // ✅ Let height grow with content
+qr2_img_obj = lv_img_create(lv_scr_act());
+qr2_png_dsc.header.always_zero = 0;
+qr2_png_dsc.header.w = 192;
+qr2_png_dsc.header.h = 192;
+qr2_png_dsc.header.cf = LV_IMG_CF_TRUE_COLOR_ALPHA;
+qr2_png_dsc.data_size = sizeof(qr2_png_map);
+qr2_png_dsc.data = qr2_png_map;
+lv_img_set_src(qr2_img_obj, &qr2_png_dsc);
+lv_obj_align(qr2_img_obj, LV_ALIGN_RIGHT_MID, -24, -20);
+lv_obj_add_flag(qr2_img_obj, LV_OBJ_FLAG_HIDDEN);
 
+qr1_label = lv_label_create(lv_scr_act());
+lv_label_set_text(qr1_label, "Scan this first");
+lv_obj_set_style_text_font(qr1_label, &lv_font_montserrat_16, 0);
+lv_obj_align_to(qr1_label, qr1_img_obj, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+lv_obj_add_flag(qr1_label, LV_OBJ_FLAG_HIDDEN);
 
-// === CLEAR BUTTON (Below device list) ===
-clear_btn = lv_btn_create(lv_scr_act());
-lv_obj_set_size(clear_btn, 200, 40);
-lv_obj_align_to(clear_btn, device_list, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+qr2_label = lv_label_create(lv_scr_act());
+lv_label_set_text(qr2_label, "what's next");
+lv_obj_set_style_text_font(qr2_label, &lv_font_montserrat_16, 0);
+lv_obj_align_to(qr2_label, qr2_img_obj, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+lv_obj_add_flag(qr2_label, LV_OBJ_FLAG_HIDDEN);
 
-lv_obj_t* btn_label = lv_label_create(clear_btn);
-lv_label_set_text(btn_label, "Clear and Rescan");
-lv_obj_center(btn_label);
+qr_gif_note_label = lv_label_create(lv_scr_act());
+lv_label_set_text(qr_gif_note_label, "to start over, disconnect CAN and reboot.");
+lv_obj_set_style_text_font(qr_gif_note_label, &lv_font_montserrat_14, 0);
+lv_obj_set_style_text_align(qr_gif_note_label, LV_TEXT_ALIGN_CENTER, 0);
+lv_obj_set_width(qr_gif_note_label, 260);
+lv_obj_align_to(qr_gif_note_label, hbd_gif_obj, LV_ALIGN_OUT_BOTTOM_MID, 0, 10);
+lv_obj_add_flag(qr_gif_note_label, LV_OBJ_FLAG_HIDDEN);
 
-lv_obj_set_style_bg_color(clear_btn, lv_color_hex(0xD32F2F), 0);
-lv_obj_set_style_text_color(clear_btn, lv_color_white(), 0);
-// === HEARTBEAT BOX (Below the Info Panel) ===
+// === HEARTBEAT BOX (Only on-screen element) ===
 hb_box = lv_obj_create(lv_scr_act());
-lv_obj_set_size(hb_box, 580, 40);                         // fixed height to match Clear button
-lv_obj_align_to(hb_box, info_panel, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 10);
+lv_obj_set_size(hb_box, LV_PCT(100), 50);
+lv_obj_align(hb_box, LV_ALIGN_TOP_LEFT, 0, 0);
 lv_obj_clear_flag(hb_box, LV_OBJ_FLAG_SCROLLABLE);
-lv_obj_set_style_pad_all(hb_box, 10, 0);                  // inner padding for label
+lv_obj_set_style_pad_all(hb_box, 10, 0);
+lv_obj_set_style_bg_color(hb_box, lv_color_hex(0x888888), 0);
 
 // === HEARTBEAT LABEL ===
 hb_label = lv_label_create(hb_box);
 lv_label_set_long_mode(hb_label, LV_LABEL_LONG_WRAP);     // multiline
 lv_obj_set_width(hb_label, lv_obj_get_width(hb_box) - 20); // account for 10 px padding on both sides
-lv_obj_align(hb_label, LV_ALIGN_TOP_LEFT, 0, 0);
+lv_obj_align(hb_label, LV_ALIGN_LEFT_MID, 0, 0);
+lv_obj_set_style_text_font(hb_label, &lv_font_montserrat_16, 0);
+lv_obj_set_style_text_color(hb_label, lv_color_white(), 0);
 lv_label_set_text(hb_label, "Waiting for heartbeat...");
-
-
-
-
-
-    lv_obj_add_event_cb(clear_btn, on_clear_btn_pressed, LV_EVENT_CLICKED, NULL);
 
     xTaskCreatePinnedToCore(
     TaskCANRx,      // function
@@ -180,8 +296,6 @@ lv_label_set_text(hb_label, "Waiting for heartbeat...");
     //);
 
     lv_timer_create(checkHeartbeatTimeout, 500, nullptr);
-    lv_timer_create(refresh_device_list_cb, 1000, NULL); // refresh every 1 sec
-    lv_timer_create(refresh_selected_device_cb, 200, nullptr); 
 
 
     lvgl_port_unlock();
@@ -296,8 +410,38 @@ void on_device_btn_clicked(lv_event_t* e) {
 
 void loop()
 {
+    while (Serial.available() > 0) {
+        static String serial_cmd;
+        char c = (char)Serial.read();
+        if (c == '\n' || c == '\r') {
+            if (serial_cmd.indexOf("&debugoverwrite") >= 0) {
+                debug_overwrite_requested = true;
+                Serial.println("[DEBUG] overwrite accepted");
+            }
+            serial_cmd = "";
+        } else {
+            serial_cmd += c;
+            if (serial_cmd.length() > 64) {
+                serial_cmd.remove(0, serial_cmd.length() - 64);
+            }
+            if (serial_cmd.indexOf("&debugoverwrite") >= 0) {
+                debug_overwrite_requested = true;
+                Serial.println("[DEBUG] overwrite accepted");
+                serial_cmd = "";
+            }
+        }
+    }
 
-    //waveshare_twai_receive();
+    bool heartbeat_seen = (last_hb_us > 0);
+    bool uptime_ready = (millis() - boot_time_ms) >= 10000;
+    bool should_activate = debug_overwrite_requested || (heartbeat_seen && uptime_ready);
+
+    if (should_activate && !condition_met) {
+        if (lvgl_port_lock(-1)) {
+            activate_qr_screen();
+            lvgl_port_unlock();
+        }
+    }
 }
 
 
