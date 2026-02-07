@@ -57,6 +57,7 @@ lv_obj_t* danel_img_obj = nullptr;
 lv_img_dsc_t danel_png_dsc;
 lv_obj_t* media_hint_label = nullptr;
 lv_obj_t* can_note_label = nullptr;
+lv_obj_t* can_left_note_label = nullptr;
 lv_obj_t* qr1_img_obj = nullptr;
 lv_obj_t* qr2_img_obj = nullptr;
 lv_obj_t* qr1_label = nullptr;
@@ -107,6 +108,7 @@ void activate_qr_screen() {
     if (danel_img_obj) lv_obj_add_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
     if (media_hint_label) lv_obj_add_flag(media_hint_label, LV_OBJ_FLAG_HIDDEN);
     if (can_note_label) lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
+    if (can_left_note_label) lv_obj_add_flag(can_left_note_label, LV_OBJ_FLAG_HIDDEN);
     if (hb_box) lv_obj_add_flag(hb_box, LV_OBJ_FLAG_HIDDEN);
 
     if (qr1_img_obj) lv_obj_clear_flag(qr1_img_obj, LV_OBJ_FLAG_HIDDEN);
@@ -137,6 +139,9 @@ void on_media_clicked(lv_event_t* e) {
         if (can_note_label) {
             lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
         }
+        if (can_left_note_label) {
+            lv_obj_add_flag(can_left_note_label, LV_OBJ_FLAG_HIDDEN);
+        }
     } else {
         lv_obj_add_flag(hbd_gif_obj, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(danel_img_obj, LV_OBJ_FLAG_HIDDEN);
@@ -147,6 +152,10 @@ void on_media_clicked(lv_event_t* e) {
         if (can_note_label) {
             lv_obj_clear_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
             lv_obj_align_to(can_note_label, danel_img_obj, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
+        }
+        if (can_left_note_label) {
+            lv_obj_clear_flag(can_left_note_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align_to(can_left_note_label, danel_img_obj, LV_ALIGN_OUT_LEFT_MID, -8, 0);
         }
     }
 }
@@ -266,6 +275,16 @@ lv_obj_set_style_text_align(can_note_label, LV_TEXT_ALIGN_LEFT, 0);
 lv_label_set_long_mode(can_note_label, LV_LABEL_LONG_WRAP);
 lv_obj_align_to(can_note_label, danel_img_obj, LV_ALIGN_OUT_RIGHT_MID, 8, 0);
 lv_obj_add_flag(can_note_label, LV_OBJ_FLAG_HIDDEN);
+
+// roboRIO code guidance, shown only with danel.png
+can_left_note_label = lv_label_create(lv_scr_act());
+lv_label_set_text(can_left_note_label, "The roboRIO must have robot code loaded. Any robot code is fine.");
+lv_obj_set_style_text_font(can_left_note_label, &lv_font_montserrat_14, 0);
+lv_obj_set_width(can_left_note_label, 180);
+lv_obj_set_style_text_align(can_left_note_label, LV_TEXT_ALIGN_RIGHT, 0);
+lv_label_set_long_mode(can_left_note_label, LV_LABEL_LONG_WRAP);
+lv_obj_align_to(can_left_note_label, danel_img_obj, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+lv_obj_add_flag(can_left_note_label, LV_OBJ_FLAG_HIDDEN);
 
 // === QR screen (hidden until condition_met) ===
 qr1_img_obj = lv_img_create(lv_scr_act());
